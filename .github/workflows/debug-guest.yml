@@ -1,0 +1,53 @@
+name: Debug guest crash
+
+on:
+  workflow_dispatch:
+
+jobs:
+  debug:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select latest stable Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Install build tools
+        run: |
+          brew install meson ninja lld libarchive
+          echo "$(brew --prefix)/opt/lld/bin" >> "$GITHUB_PATH"
+
+      - name: Build emulator
+        run: make emulator
+
+      - name: Prepare fakefs
+        run: |
+          mkdir -p build/rootfs-work
+          cd build/rootfs-work
+          curl -fsSL -o alpine.tar.gz "https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/aarch64/alpine-minirootfs-3.21.0-aarch64.tar.gz"
+          ../../ish-arm64/build-arm64-release/tools/fakefsify alpine.tar.gz fakefs
+          ls -la fakefs | head -5
+
+      - name: Guest smoke test 1 (basic shell)
+        run: |
+          cd build/rootfs-work
+          echo 'echo SMOKE1_OK; uname -m; cat /etc/alpine-release' | ../../ish-arm64/build-arm64-release/ish -f fakefs /bin/sh || echo ">>> SMOKE1 FAILED rc=$?"
+
+      - name: Guest smoke test 2 (fresh session, resolv.conf)
+        run: |
+          cd build/rootfs-work
+          echo 'echo nameserver 8.8.8.8 > /etc/resolv.conf && echo SMOKE2_OK' | ../../ish-arm64/build-arm64-release/ish -f fakefs /bin/sh || echo ">>> SMOKE2 FAILED rc=$?"
+
+      - name: Guest smoke test 3 (apk update, the crashing command)
+        run: |
+          cd build/rootfs-work
+          echo 'apk update' | ../../ish-arm64/build-arm64-release/ish -f fakefs /bin/sh || echo ">>> SMOKE3 FAILED rc=$?"
+
+      - name: Guest smoke test 4 (apk update with new session)
+        run: |
+          cd build/rootfs-work
+          echo 'apk update && apk --version' | ../../ish-arm64/build-arm64-release/ish -f fakefs /bin/sh || echo ">>> SMOKE4 FAILED rc=$?"
