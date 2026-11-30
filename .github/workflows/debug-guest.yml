@@ -24,15 +24,19 @@ jobs:
       - name: Build emulator
         run: make emulator
 
-      - name: Verify stack_size load command in ish binary
-        run: |
-          otool -l ish-arm64/build-arm64-release/ish | grep -iB2 -A4 "stacksize\|stack_size\|UNIXTHREAD" | head -30
-          echo "----"
-
-      - name: T1 - basic guest command (uname etc)
+      - name: T1 under lldb (catch SIGTRAP with full state)
         run: |
           mkdir -p build/rootfs-work
           cd build/rootfs-work
           curl -fsSL -o alpine.tar.gz "https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/aarch64/alpine-minirootfs-3.21.0-aarch64.tar.gz"
           ../../ish-arm64/build-arm64-release/tools/fakefsify alpine.tar.gz fakefs
-          echo 'echo T1_OK; uname -m; cat /etc/alpine-release' | ../../ish-arm64/build-arm64-release/ish -f fakefs /bin/sh || echo ">>> T1 FAILED rc=$?"
+          printf 'echo T1_OK; uname -m\n' > guest-cmds.txt
+          xcrun lldb -b \
+            --settings "target.disable-aslr=false" \
+            -o "process handle SIGTRAP --notify true --pass false --stop true" \
+            -o run \
+            -o "thread backtrace 20" \
+            -o "register read x0 x1 x2 x3 x4 x5 x16 x17 sp fp pc lr" \
+            -o "disassemble --bytes --frame 0" \
+            -o "disassemble --bytes --frame 1" \
+            -- ../../ish-arm64/build-arm64-release/ish -f fakefs /bin/sh < guest-cmds.txt || true
