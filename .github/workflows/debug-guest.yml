@@ -24,19 +24,29 @@ jobs:
       - name: Build emulator
         run: make emulator
 
-      - name: T1 under lldb (breakpoint on chk_fail)
+      - name: T1 (sys_uname fix verification)
         run: |
           mkdir -p build/rootfs-work
           cd build/rootfs-work
           curl -fsSL -o alpine.tar.gz "https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/aarch64/alpine-minirootfs-3.21.0-aarch64.tar.gz"
           ../../ish-arm64/build-arm64-release/tools/fakefsify alpine.tar.gz fakefs
-          xcrun lldb -b \
-            -o "settings set target.disable-aslr false" \
-            -o "breakpoint set -r chk_fail" \
-            -o run \
-            -o "register read x0 x1 x2 x3 x4 x5 sp fp pc lr" \
-            -o "thread backtrace 15" \
-            -o "frame select 2" \
-            -o "disassemble --bytes" \
-            -o "quit" \
-            -- ../../ish-arm64/build-arm64-release/ish -f fakefs /bin/sh -c 'echo T1_OK; uname -m' || true
+          ../../ish-arm64/build-arm64-release/ish -f fakefs /bin/sh -c 'echo T1_OK; uname -a' 2>&1 | tee t1.log || true
+          if grep -q "T1_OK" t1.log && grep -q "aarch64" t1.log; then
+            echo "=== T1 PASSED: sys_uname no longer crashes ==="
+          else
+            echo "=== T1 STILL FAILING — capturing full backtrace under lldb ==="
+            xcrun lldb -b \
+              -o "breakpoint set -r chk_fail" \
+              -o run \
+              -o "register read x0 x1 x2 sp fp pc lr" \
+              -o "bt all" \
+              -o "frame info" \
+              -o "quit" \
+              -- ../../ish-arm64/build-arm64-release/ish -f fakefs /bin/sh -c 'echo T1_OK; uname -a' > bt.log 2>&1 || true
+            cat bt.log
+          fi
+
+      - name: T2 (apk update, the original offender)
+        run: |
+          cd build/rootfs-work
+          ../../ish-arm64/build-arm64-release/ish -f fakefs /bin/sh -c 'apk update' 2>&1 | tail -20 || true

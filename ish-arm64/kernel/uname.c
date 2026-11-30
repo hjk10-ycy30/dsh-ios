@@ -15,15 +15,30 @@ const char *uname_version = "SUPER AWESOME";
 const char *uname_hostname_override = NULL;
 
 void do_uname(struct uname *uts) {
+#if __APPLE__
+    // Do NOT call the host uname() here: on newer macOS its libc
+    // implementation copies strings through hardened stpcpy variants whose
+    // internal __chk_fail_overflow guard trips on CI runners, killing the
+    // process. Fetch the hostname via a raw sysctl instead — a direct
+    // syscall with no libc string machinery in the path.
+    char hostname_buf[256];
+    size_t hostname_len = sizeof(hostname_buf);
+    if (sysctlbyname("kern.hostname", hostname_buf, &hostname_len, NULL, 0) != 0)
+        strcpy(hostname_buf, "localhost");
+    hostname_buf[sizeof(hostname_buf) - 1] = '\0';
+    const char *hostname = hostname_buf;
+#else
     struct utsname real_uname;
     uname(&real_uname);
     const char *hostname = real_uname.nodename;
+#endif
     if (uname_hostname_override)
         hostname = uname_hostname_override;
 
     memset(uts, 0, sizeof(struct uname));
     strcpy(uts->system, "Linux");
-    strcpy(uts->hostname, hostname);
+    // Hostname must fit the guest-visible field (UNAME_LENGTH, incl. NUL).
+    strncpy(uts->hostname, hostname, sizeof(uts->hostname) - 1);
     strcpy(uts->release, "4.20.69-ish");
     snprintf(uts->version, sizeof(uts->version), "%s %s %s", uname_version, __DATE__, __TIME__);
 #if defined(GUEST_ARM64)
