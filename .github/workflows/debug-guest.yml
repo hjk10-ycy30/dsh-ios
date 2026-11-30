@@ -24,6 +24,12 @@ jobs:
       - name: Build emulator
         run: make emulator
 
+      - name: Check stack limits in runner environment
+        run: |
+          echo "ulimit -s (soft): $(ulimit -s)"
+          echo "ulimit -s -H (hard): $(ulimit -sH)"
+          ulimit -a | head -20
+
       - name: Prepare fakefs
         run: |
           mkdir -p build/rootfs-work
@@ -32,22 +38,17 @@ jobs:
           ../../ish-arm64/build-arm64-release/tools/fakefsify alpine.tar.gz fakefs
           ls -la fakefs | head -5
 
-      - name: Guest smoke test 1 (basic shell)
+      - name: Smoke A - basic shell WITH enlarged stack (ulimit -s 65536)
         run: |
           cd build/rootfs-work
-          echo 'echo SMOKE1_OK; uname -m; cat /etc/alpine-release' | ../../ish-arm64/build-arm64-release/ish -f fakefs /bin/sh || echo ">>> SMOKE1 FAILED rc=$?"
+          bash -c 'ulimit -s 65536; echo "stack now: $(ulimit -s)"; echo "echo SMOKEA_OK; uname -m; cat /etc/alpine-release" | ../../ish-arm64/build-arm64-release/ish -f fakefs /bin/sh' || echo ">>> SMOKE-A FAILED rc=$?"
 
-      - name: Guest smoke test 2 (fresh session, resolv.conf)
+      - name: Smoke B - apk update WITH enlarged stack
         run: |
           cd build/rootfs-work
-          echo 'echo nameserver 8.8.8.8 > /etc/resolv.conf && echo SMOKE2_OK' | ../../ish-arm64/build-arm64-release/ish -f fakefs /bin/sh || echo ">>> SMOKE2 FAILED rc=$?"
+          bash -c 'ulimit -s 65536; echo "echo nameserver 8.8.8.8 > /etc/resolv.conf; apk update" | ../../ish-arm64/build-arm64-release/ish -f fakefs /bin/sh' || echo ">>> SMOKE-B FAILED rc=$?"
 
-      - name: Guest smoke test 3 (apk update, the crashing command)
+      - name: Smoke C - full guest phase 1 equivalent WITH enlarged stack
         run: |
           cd build/rootfs-work
-          echo 'apk update' | ../../ish-arm64/build-arm64-release/ish -f fakefs /bin/sh || echo ">>> SMOKE3 FAILED rc=$?"
-
-      - name: Guest smoke test 4 (apk update with new session)
-        run: |
-          cd build/rootfs-work
-          echo 'apk update && apk --version' | ../../ish-arm64/build-arm64-release/ish -f fakefs /bin/sh || echo ">>> SMOKE4 FAILED rc=$?"
+          bash -c 'ulimit -s 65536; printf "set -e\necho \"nameserver 8.8.8.8\" > /etc/resolv.conf\necho \"nameserver 1.1.1.1\" >> /etc/resolv.conf\napk update >/dev/null\napk add --no-progress nodejs npm bash curl ca-certificates 2>&1 | tail -1\nnode -v 2>/dev/null || echo NO_NODE_YET\necho SMOKEC_OK\n" | ../../ish-arm64/build-arm64-release/ish -f fakefs /bin/sh' || echo ">>> SMOKE-C FAILED rc=$?"
