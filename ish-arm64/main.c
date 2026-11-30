@@ -375,5 +375,9 @@ int main(int argc, char *const argv[]) {
     }
     do_mount(&procfs, "proc", "/proc", "", 0);
     do_mount(&devptsfs, "devpts", "/dev/pts", "", 0);
-    task_run_current();
+    // Run the initial task on a dedicated 32MB-stack pthread instead of the
+    // main thread (whose stack is capped by the host `ulimit -s` and not
+    // raisable on CI runners). Never returns: the main thread parks here and
+    // the guest shutdown path ends the process.
+    task_run_initial_detached();
 }
