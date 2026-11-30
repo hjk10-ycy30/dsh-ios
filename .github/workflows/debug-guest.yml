@@ -5,10 +5,7 @@ on:
 
 jobs:
   smoke:
-    strategy:
-      matrix:
-        os: [macos-15, macos-26]
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-26
     timeout-minutes: 60
     steps:
       - name: Checkout
@@ -27,11 +24,11 @@ jobs:
       - name: Build emulator
         run: make emulator
 
-      - name: Environment info
+      - name: Limits info
         run: |
+          echo "soft stack: $(ulimit -Ss)"
+          echo "hard stack: $(ulimit -Hs)"
           sw_vers
-          echo "hostname: $(hostname)"
-          echo "ulimit -s: $(ulimit -s)"
 
       - name: Prepare fakefs
         run: |
@@ -40,12 +37,28 @@ jobs:
           curl -fsSL -o alpine.tar.gz "https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/aarch64/alpine-minirootfs-3.21.0-aarch64.tar.gz"
           ../../ish-arm64/build-arm64-release/tools/fakefsify alpine.tar.gz fakefs
 
-      - name: Smoke A - basic shell
+      # Bisect phase 1: smallest to full workload, find the crash threshold
+      - name: T1 - apk update only (expect pass)
         run: |
           cd build/rootfs-work
-          echo 'echo SMOKEA_OK; uname -m; cat /etc/alpine-release' | ../../ish-arm64/build-arm64-release/ish -f fakefs /bin/sh || echo ">>> SMOKE-A FAILED rc=$?"
+          echo 'echo nameserver 8.8.8.8 > /etc/resolv.conf; apk update >/dev/null; echo T1_DONE' | ../../ish-arm64/build-arm64-release/ish -f fakefs /bin/sh || echo ">>> T1 FAILED rc=$?"
 
-      - name: Smoke B - apk update
+      - name: T2 - apk add bash (small)
         run: |
           cd build/rootfs-work
-          echo 'echo nameserver 8.8.8.8 > /etc/resolv.conf; apk update' | ../../ish-arm64/build-arm64-release/ish -f fakefs /bin/sh || echo ">>> SMOKE-B FAILED rc=$?"
+          echo 'apk add --no-progress bash 2>&1 | tail -1; echo T2_DONE' | ../../ish-arm64/build-arm64-release/ish -f fakefs /bin/sh || echo ">>> T2 FAILED rc=$?"
+
+      - name: T3 - apk add python3 (medium)
+        run: |
+          cd build/rootfs-work
+          echo 'apk add --no-progress python3 2>&1 | tail -1; echo T3_DONE' | ../../ish-arm64/build-arm64-release/ish -f fakefs /bin/sh || echo ">>> T3 FAILED rc=$?"
+
+      - name: T4 - full phase-1 script (expect crash)
+        run: |
+          cd build/rootfs-work
+          echo 'echo nameserver 8.8.8.8 > /etc/resolv.conf
+          echo "nameserver 1.1.1.1" >> /etc/resolv.conf
+          apk update >/dev/null
+          apk add --no-progress nodejs npm nodejs-dev python3 make g++ bash git curl openssh-client ca-certificates 2>&1 | tail -1
+          node -v; npm -v
+          echo T4_DONE' | ../../ish-arm64/build-arm64-release/ish -f fakefs /bin/sh || echo ">>> T4 FAILED rc=$?"
