@@ -32,7 +32,7 @@ jobs:
           ../../ish-arm64/build-arm64-release/tools/fakefsify alpine.tar.gz fakefs
           printf 'echo T1_OK; uname -m\n' > guest-cmds.txt
           xcrun lldb -b \
-            --settings "target.disable-aslr=false" \
+            -o "settings set target.disable-aslr false" \
             -o "process handle SIGTRAP --notify true --pass false --stop true" \
             -o run \
             -o "thread backtrace 20" \
