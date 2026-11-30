@@ -1,6 +1,5 @@
 #define _GNU_SOURCE
 #include <pthread.h>
-#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -234,33 +233,6 @@ __attribute__((constructor)) static void create_attr() {
 void task_start(struct task *task) {
     if (pthread_create(&task->thread, &task_thread_attr, task_thread, task) < 0)
         die("could not create thread");
-}
-
-// The initial (pre-fork) guest task must NOT run on the main thread: its stack
-// is capped by the host `ulimit -s` (8MB, often not raisable on CI runners),
-// and deep guest work (apk/npm through the JIT) overflows it — HOST CRASH:
-// signal 5, __chkstk_fail_overflow inside sys_uname. Child tasks already get
-// task_thread_attr's 32MB stack; run the initial task on one too.
-static void *initial_task_thread(void *vtask) {
-    current = vtask;
-    // Signal handlers are process-wide, but an alternate signal stack is
-    // per-thread — register one so the crash handler can fire from deep
-    // overflow on this thread.
-    static _Thread_local char altstack[SIGSTKSZ];
-    stack_t ss = {.ss_sp = altstack, .ss_size = SIGSTKSZ};
-    sigaltstack(&ss, NULL);
-    task_run_current();
-    die("initial task thread returned");
-    return NULL;
-}
-
-void task_run_initial_detached(void) {
-    pthread_t t;
-    if (pthread_create(&t, &task_thread_attr, initial_task_thread, (void *)current) < 0)
-        die("could not create initial task thread");
-    // Park the main thread. Process lifetime now belongs to the worker; the
-    // guest shutdown path ends the process via _exit() from a task thread.
-    pthread_exit(NULL);
 }
 
 int_t sys_sched_yield() {

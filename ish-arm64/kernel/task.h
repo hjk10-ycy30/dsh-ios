@@ -256,7 +256,6 @@ struct task *pid_get_task_zombie(dword_t id); // don't return null if the task e
 // TODO document
 void task_start(struct task *task);
 void task_run_current(void);
-void task_run_initial_detached(void);
 
 extern void (*exit_hook)(struct task *task, int code);
 

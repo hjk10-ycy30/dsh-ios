@@ -1776,7 +1776,14 @@ if get_option('kernel') == 'ish'
         include_directories: includes)
 
     if not meson.is_cross_build()
-        executable('ish', ['main.c'], dependencies: ish)
+        ish_link_args = []
+        if host_machine.system() == 'darwin'
+            # Main-thread stack size via LC_UNIXTHREAD — overrides the host
+            # `ulimit -s` (8MB, not raisable on CI runners). Deep guest work
+            # (apk/npm through the JIT) overflows the default main stack.
+            ish_link_args += ['-Wl,-stack_size,0x10000000']
+        endif
+        executable('ish', ['main.c'], dependencies: ish, link_args: ish_link_args)
     endif
 
 elif get_option('kernel') == 'linux'
