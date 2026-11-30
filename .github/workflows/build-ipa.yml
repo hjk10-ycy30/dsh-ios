@@ -52,7 +52,16 @@ jobs:
           security set-keychain-settings -t 3600 "$KEYCHAIN"
           security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
           security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
-          echo "$P12_BASE64" | base64 --decode > build-cert.p12
+          echo "$P12_BASE64" | tr -d ' \t\r\n' | base64 --decode > build-cert.p12 || { echo "::error::P12_BASE64 不是有效的 base64——Secret 复制不完整"; exit 1; }
+          P12_SIZE=$(wc -c < build-cert.p12 | tr -d ' ')
+          echo "decoded p12 size: $P12_SIZE bytes"
+          MAGIC=$(head -c 4 build-cert.p12 | od -An -tx1 | tr -d ' \n')
+          echo "p12 magic: $MAGIC (应为 3082 开头)"
+          if [ "$MAGIC" != "3082" ] && [[ "$MAGIC" != 30* ]]; then
+            echo "::error::P12_BASE64 解码后不是合法证书文件（magic=$MAGIC）——Secret 值复制错了，请从 secrets 文件重新完整复制"
+            exit 1
+          fi
+          openssl pkcs12 -in build-cert.p12 -passin "pass:$P12_PASSWORD" -nokeys -noout 2>&1 | head -3 || true
           security import build-cert.p12 -k "$KEYCHAIN" -P "$P12_PASSWORD" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN" >/dev/null
           echo "$PROFILE_BASE64" | base64 --decode > build-profile.mobileprovision
