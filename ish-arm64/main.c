@@ -106,6 +106,20 @@ static void crash_handler(int sig, siginfo_t *info, void *ctx) {
         uc->uc_mcontext->__ss.__x[7], uc->uc_mcontext->__ss.__x[28]);
     write(STDERR_FILENO, buf, len);
 #endif
+    // Thread stack diagnostics: is sp inside the thread's stack, and how deep?
+    pthread_t th = pthread_self();
+    uint64_t st_top = (uint64_t)pthread_get_stackaddr_np(th); // high address
+    size_t st_size = pthread_get_stacksize_np(th);
+    uint64_t st_bottom = st_top - st_size;
+    uint64_t sp64 = uc->uc_mcontext->__ss.__sp;
+    len = snprintf(buf, sizeof(buf),
+        "thread stack: top=0x%llx bottom=0x%llx size=0x%zx\n"
+        "sp=0x%llx inside=%s depth-from-top=0x%llx\n",
+        (unsigned long long)st_top, (unsigned long long)st_bottom, st_size,
+        (unsigned long long)sp64,
+        (sp64 >= st_bottom && sp64 < st_top) ? "yes" : "NO",
+        (unsigned long long)(st_top - sp64));
+    write(STDERR_FILENO, buf, len);
     void *bt[20];
     int n = backtrace(bt, 20);
     backtrace_symbols_fd(bt, n, STDERR_FILENO);
