@@ -1,0 +1,63 @@
+name: Build unsigned IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 240
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select latest stable Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Install build tools
+        run: |
+          brew install meson ninja lld
+          echo "$(brew --prefix)/opt/lld/bin" >> "$GITHUB_PATH"
+          ld.lld --version || true
+
+      - name: Build iSH emulator
+        run: make emulator
+
+      - name: Build guest rootfs (Alpine + Node + dsh)
+        run: make rootfs
+
+      - name: Build unsigned app
+        run: |
+          xcodebuild \
+            -project DSH.xcodeproj \
+            -scheme DSH \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            -derivedDataPath build/dd \
+            build
+
+      - name: Package IPA
+        run: |
+          APP=build/dd/Build/Products/Release-iphoneos/DSH.app
+          test -d "$APP" || { echo "DSH.app not found"; exit 1; }
+          # sanity: rootfs must be bundled inside the app
+          test -f "$APP/root.tar.gz" || { echo "root.tar.gz missing in app bundle"; exit 1; }
+          mkdir -p build/Payload
+          cp -R "$APP" build/Payload/
+          cd build
+          zip -qry DSH-unsigned.ipa Payload
+          cd ..
+          ls -lh build/DSH-unsigned.ipa
+          shasum -a 256 build/DSH-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DSH-unsigned-ipa
+          path: build/DSH-unsigned.ipa
+          retention-days: 14
