@@ -4,8 +4,11 @@ on:
   workflow_dispatch:
 
 jobs:
-  debug:
-    runs-on: macos-26
+  smoke:
+    strategy:
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
       - name: Checkout
@@ -24,11 +27,11 @@ jobs:
       - name: Build emulator
         run: make emulator
 
-      - name: Check stack limits in runner environment
+      - name: Environment info
         run: |
-          echo "ulimit -s (soft): $(ulimit -s)"
-          echo "ulimit -s -H (hard): $(ulimit -sH)"
-          ulimit -a | head -20
+          sw_vers
+          echo "hostname: $(hostname)"
+          echo "ulimit -s: $(ulimit -s)"
 
       - name: Prepare fakefs
         run: |
@@ -36,19 +39,13 @@ jobs:
           cd build/rootfs-work
           curl -fsSL -o alpine.tar.gz "https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/aarch64/alpine-minirootfs-3.21.0-aarch64.tar.gz"
           ../../ish-arm64/build-arm64-release/tools/fakefsify alpine.tar.gz fakefs
-          ls -la fakefs | head -5
 
-      - name: Smoke A - basic shell WITH enlarged stack (ulimit -s 65536)
+      - name: Smoke A - basic shell
         run: |
           cd build/rootfs-work
-          bash -c 'ulimit -s 65536; echo "stack now: $(ulimit -s)"; echo "echo SMOKEA_OK; uname -m; cat /etc/alpine-release" | ../../ish-arm64/build-arm64-release/ish -f fakefs /bin/sh' || echo ">>> SMOKE-A FAILED rc=$?"
+          echo 'echo SMOKEA_OK; uname -m; cat /etc/alpine-release' | ../../ish-arm64/build-arm64-release/ish -f fakefs /bin/sh || echo ">>> SMOKE-A FAILED rc=$?"
 
-      - name: Smoke B - apk update WITH enlarged stack
+      - name: Smoke B - apk update
         run: |
           cd build/rootfs-work
-          bash -c 'ulimit -s 65536; echo "echo nameserver 8.8.8.8 > /etc/resolv.conf; apk update" | ../../ish-arm64/build-arm64-release/ish -f fakefs /bin/sh' || echo ">>> SMOKE-B FAILED rc=$?"
-
-      - name: Smoke C - full guest phase 1 equivalent WITH enlarged stack
-        run: |
-          cd build/rootfs-work
-          bash -c 'ulimit -s 65536; printf "set -e\necho \"nameserver 8.8.8.8\" > /etc/resolv.conf\necho \"nameserver 1.1.1.1\" >> /etc/resolv.conf\napk update >/dev/null\napk add --no-progress nodejs npm bash curl ca-certificates 2>&1 | tail -1\nnode -v 2>/dev/null || echo NO_NODE_YET\necho SMOKEC_OK\n" | ../../ish-arm64/build-arm64-release/ish -f fakefs /bin/sh' || echo ">>> SMOKE-C FAILED rc=$?"
+          echo 'echo nameserver 8.8.8.8 > /etc/resolv.conf; apk update' | ../../ish-arm64/build-arm64-release/ish -f fakefs /bin/sh || echo ">>> SMOKE-B FAILED rc=$?"
