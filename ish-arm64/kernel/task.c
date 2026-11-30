@@ -221,6 +221,13 @@ static pthread_attr_t task_thread_attr;
 __attribute__((constructor)) static void create_attr() {
     pthread_attr_init(&task_thread_attr);
     pthread_attr_setdetachstate(&task_thread_attr, PTHREAD_CREATE_DETACHED);
+    // macOS defaults to a 512KB stack for secondary threads. Deep guest work
+    // (apk, npm) recurses through the JIT and can overflow it on CI runners
+    // (HOST CRASH: signal 5, __chkstk_fail_overflow inside sys_uname/strcpy).
+    // Give every task thread a generous 32MB host stack — matches what the
+    // main thread gets with `ulimit -s unlimited`.
+    if (pthread_attr_setstacksize(&task_thread_attr, 32 * 1024 * 1024) != 0)
+        die("could not set task thread stack size");
 }
 
 void task_start(struct task *task) {

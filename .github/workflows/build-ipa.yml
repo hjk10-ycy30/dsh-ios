@@ -25,7 +25,19 @@ jobs:
         run: make emulator
 
       - name: Build guest rootfs (Alpine + Node + dsh)
-        run: make rootfs
+        run: |
+          ulimit -s unlimited 2>/dev/null || true
+          echo "ulimit -s: $(ulimit -s)"
+          for i in 1 2 3; do
+            echo "=== rootfs attempt $i ==="
+            if make rootfs; then
+              echo "ROOTFS_OK"
+              exit 0
+            fi
+            echo ">>> attempt $i failed, retrying..."
+          done
+          echo "rootfs failed after 3 attempts"
+          exit 1
 
       - name: Install signing certificate and profile
         env:
